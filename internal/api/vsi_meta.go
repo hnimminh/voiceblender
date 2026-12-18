@@ -65,8 +65,8 @@ func VSICommandsMetadata() []VSICommandMeta {
 		{
 			Name: "create_leg", Tag: "Legs", Section: "Lifecycle", Summary: "Originate an outbound leg",
 			Description: "Originates an outbound leg, mirroring POST /v1/legs, and returns the leg " +
-				"view. Supports all leg types: \"sip\", \"websocket\", \"whatsapp\", and " +
-				"\"livekit_room\". For \"livekit_room\", custom headers come from the request's " +
+				"view. Supports all leg types: \"sip\", \"websocket\", \"whatsapp\", " +
+				"\"livekit_room\", and \"translator\". For \"livekit_room\", custom headers come from the request's " +
 				"`headers` map (there is no HTTP request over the WebSocket).",
 			PayloadType: CreateLegRequest{}, ResultType: LegView{},
 			ErrorCodes: []int{400, 404, 500, 502, 503},

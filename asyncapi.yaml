@@ -582,6 +582,12 @@ channels:
                 $ref: '#/components/messages/evt_agent_user_transcript'
             agent.agent_response:
                 $ref: '#/components/messages/evt_agent_agent_response'
+            translator.transcript:
+                $ref: '#/components/messages/evt_translator_transcript'
+            translator.language_detected:
+                $ref: '#/components/messages/evt_translator_language_detected'
+            translator.error:
+                $ref: '#/components/messages/evt_translator_error'
             amd.result:
                 $ref: '#/components/messages/evt_amd_result'
             amd.beep:
@@ -654,7 +660,7 @@ operations:
         channel:
             $ref: '#/channels/vsi'
         summary: Originate an outbound leg
-        description: 'Originates an outbound leg, mirroring POST /v1/legs, and returns the leg view. Supports all leg types: "sip", "websocket", "whatsapp", and "livekit_room". For "livekit_room", custom headers come from the request''s `headers` map (there is no HTTP request over the WebSocket).'
+        description: 'Originates an outbound leg, mirroring POST /v1/legs, and returns the leg view. Supports all leg types: "sip", "websocket", "whatsapp", "livekit_room", and "translator". For "livekit_room", custom headers come from the request''s `headers` map (there is no HTTP request over the WebSocket).'
         tags:
             - $ref: '#/components/tags/Legs'
         x-section: Lifecycle
@@ -2888,6 +2894,36 @@ operations:
         x-section: AI agents
         messages:
             - $ref: '#/channels/vsi/messages/agent.agent_response'
+    send_translator_transcript:
+        action: send
+        channel:
+            $ref: '#/channels/vsi'
+        summary: A translator leg finished translating a sentence
+        tags:
+            - $ref: '#/components/tags/Events'
+        x-section: AI agents
+        messages:
+            - $ref: '#/channels/vsi/messages/translator.transcript'
+    send_translator_language_detected:
+        action: send
+        channel:
+            $ref: '#/channels/vsi'
+        summary: A translator leg identified the speaker's language
+        tags:
+            - $ref: '#/components/tags/Events'
+        x-section: AI agents
+        messages:
+            - $ref: '#/channels/vsi/messages/translator.language_detected'
+    send_translator_error:
+        action: send
+        channel:
+            $ref: '#/channels/vsi'
+        summary: The translation provider reported an error
+        tags:
+            - $ref: '#/components/tags/Events'
+        x-section: AI agents
+        messages:
+            - $ref: '#/channels/vsi/messages/translator.error'
     send_amd_result:
         action: send
         channel:
@@ -6637,6 +6673,27 @@ components:
             description: 'Event payload shape is documented in openapi.yaml under webhooks/agent.agent_response. Full envelope: {type, timestamp, event_id, instance_id, ...event-specific fields}.'
             payload:
                 $ref: openapi.yaml#/webhooks/agent.agent_response/post/requestBody/content/application~1json/schema
+        evt_translator_transcript:
+            name: evt_translator_transcript
+            title: A translator leg finished translating a sentence
+            summary: A translator leg finished translating a sentence
+            description: 'Event payload shape is documented in openapi.yaml under webhooks/translator.transcript. Full envelope: {type, timestamp, event_id, instance_id, ...event-specific fields}.'
+            payload:
+                $ref: openapi.yaml#/webhooks/translator.transcript/post/requestBody/content/application~1json/schema
+        evt_translator_language_detected:
+            name: evt_translator_language_detected
+            title: A translator leg identified the speaker's language
+            summary: A translator leg identified the speaker's language
+            description: 'Event payload shape is documented in openapi.yaml under webhooks/translator.language_detected. Full envelope: {type, timestamp, event_id, instance_id, ...event-specific fields}.'
+            payload:
+                $ref: openapi.yaml#/webhooks/translator.language_detected/post/requestBody/content/application~1json/schema
+        evt_translator_error:
+            name: evt_translator_error
+            title: The translation provider reported an error
+            summary: The translation provider reported an error
+            description: 'Event payload shape is documented in openapi.yaml under webhooks/translator.error. Full envelope: {type, timestamp, event_id, instance_id, ...event-specific fields}.'
+            payload:
+                $ref: openapi.yaml#/webhooks/translator.error/post/requestBody/content/application~1json/schema
         evt_amd_result:
             name: evt_amd_result
             title: Answering machine detection completed

@@ -260,6 +260,26 @@ info:
           group: Speech & AI providers
           default: "true"
           description: false sends enable_logging=false (zero retention mode) on ElevenLabs TTS and STT requests
+        - name: OPENAI_API_KEY
+          group: Speech & AI providers
+          default: ""
+          description: API key for OpenAI realtime translation (translator legs)
+        - name: OPENAI_TRANSLATE_URL
+          group: Speech & AI providers
+          default: wss://api.openai.com/v1/realtime/translations
+          description: WebSocket endpoint for translator legs; the model is added as a query parameter
+        - name: OPENAI_TRANSLATE_MODEL
+          group: Speech & AI providers
+          default: gpt-realtime-translate
+          description: Default model for translator legs
+        - name: TRANSLATOR_DETECT_MIN_WORDS
+          group: Speech & AI providers
+          default: "5"
+          description: Source words a translator leg needs before it reports the speaker's language
+        - name: TRANSLATOR_DETECT_MIN_CONFIDENCE
+          group: Speech & AI providers
+          default: "0.5"
+          description: Lowest detector confidence (0 to 1) at which a translator leg reports the speaker's language
         - name: VAPI_API_KEY
           group: Speech & AI providers
           default: ""
@@ -4117,6 +4137,7 @@ components:
                         - moq_in
                         - livekit_publish
                         - livekit_participant
+                        - translator
                 state:
                     type: string
                     description: Leg state
@@ -4359,6 +4380,7 @@ components:
                         - whatsapp
                         - websocket
                         - livekit_room
+                        - translator
                 to:
                     type: string
                     description: Destination. For sip legs, a SIP URI (e.g. "sip:alice@example.com"); a "sips:" URI or a ";transport=tls" param sends the INVITE over TLS, and ";transport=tcp" over TCP. For whatsapp legs, an E.164 phone number (with or without '+').
@@ -4481,6 +4503,11 @@ components:
                     description: LiveKit room join parameters (only used when type=livekit_room).
                     anyOf:
                         - $ref: '#/components/schemas/LiveKitParams'
+                        - type: "null"
+                translator:
+                    description: 'Translator settings (required when type=translator): the language the leg speaks, and provider options.'
+                    anyOf:
+                        - $ref: '#/components/schemas/TranslatorParams'
                         - type: "null"
             required:
                 - type
@@ -5718,6 +5745,52 @@ components:
                 - confidence
                 - start_ms
                 - end_ms
+        TranslatorParams:
+            type: object
+            properties:
+                target_language:
+                    type: string
+                    description: 'Language the translator speaks into the room, as a base code ("en", "fr"; "en-US" is accepted and reduced to "en"). One of: en, fr, es, pt, de, it, ja, ko, zh, ru, hi, id, vi. The input language is detected by the model.'
+                    enum:
+                        - en
+                        - fr
+                        - es
+                        - pt
+                        - de
+                        - it
+                        - ja
+                        - ko
+                        - zh
+                        - ru
+                        - hi
+                        - id
+                        - vi
+                provider:
+                    type: string
+                    description: Translation provider. Only "openai" (gpt-realtime-translate) is supported.
+                    enum:
+                        - openai
+                    default: openai
+                model:
+                    type: string
+                    description: Provider model id. Defaults to OPENAI_TRANSLATE_MODEL (gpt-realtime-translate).
+                api_key:
+                    type: string
+                    description: Provider API key for this leg. Defaults to OPENAI_API_KEY.
+                noise_reduction:
+                    type: string
+                    description: 'Input noise reduction applied by the provider: near_field (handsets, headsets), far_field (speakerphones) or off.'
+                    enum:
+                        - near_field
+                        - far_field
+                        - "off"
+                    default: near_field
+                detect_language:
+                    type: boolean
+                    description: 'Identify the speaker''s language from the source transcript and publish translator.language_detected once. Thresholds: TRANSLATOR_DETECT_MIN_WORDS, TRANSLATOR_DETECT_MIN_CONFIDENCE.'
+                    default: false
+            required:
+                - target_language
         TrunkView:
             type: object
             properties:
@@ -5863,6 +5936,9 @@ components:
                 - agent.disconnected
                 - agent.user_transcript
                 - agent.agent_response
+                - translator.transcript
+                - translator.language_detected
+                - translator.error
                 - amd.result
                 - amd.beep
                 - sip.registration_attempt
@@ -7336,6 +7412,78 @@ webhooks:
                                     text:
                                         type: string
                                         description: Agent response text
+    translator.transcript:
+        post:
+            summary: A translator leg finished translating a sentence
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            allOf:
+                                - $ref: '#/components/schemas/WebhookEvent'
+                                - properties:
+                                    leg_id:
+                                        type: string
+                                        description: Leg identifier
+                                    room_id:
+                                        type: string
+                                        description: Room identifier
+                                    app_id:
+                                        type: string
+                                    source_text:
+                                        type: string
+                                        description: Source speech heard since the previous event (approximate pairing)
+                                    translated_text:
+                                        type: string
+                                        description: Translated sentence spoken into the room
+    translator.language_detected:
+        post:
+            summary: A translator leg identified the speaker's language
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            allOf:
+                                - $ref: '#/components/schemas/WebhookEvent'
+                                - properties:
+                                    leg_id:
+                                        type: string
+                                        description: Leg identifier
+                                    room_id:
+                                        type: string
+                                        description: Room identifier
+                                    app_id:
+                                        type: string
+                                    language:
+                                        type: string
+                                        description: Detected speaker language, a base code such as fr
+                                    confidence:
+                                        type: number
+                                        description: Detector confidence, 0 to 1
+    translator.error:
+        post:
+            summary: The translation provider reported an error
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            allOf:
+                                - $ref: '#/components/schemas/WebhookEvent'
+                                - properties:
+                                    leg_id:
+                                        type: string
+                                        description: Leg identifier
+                                    room_id:
+                                        type: string
+                                        description: Room identifier
+                                    app_id:
+                                        type: string
+                                    code:
+                                        type: string
+                                        description: Provider error code
+                                    message:
+                                        type: string
+                                        description: Provider error message
     amd.result:
         post:
             summary: Answering machine detection completed
