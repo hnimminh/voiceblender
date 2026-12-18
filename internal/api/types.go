@@ -75,6 +75,20 @@ type CreateLegRequest struct {
 
 	// LiveKit leg fields (only used when Type == "livekit_room"):
 	LiveKit *LiveKitParams `json:"livekit,omitempty"`
+
+	// Translator leg fields (only used when Type == "translator"):
+	Translator *TranslatorParams `json:"translator,omitempty"`
+}
+
+// TranslatorParams configures a translator leg: an outbound WebSocket to a
+// speech-to-speech translation model that speaks TargetLanguage.
+type TranslatorParams struct {
+	TargetLanguage string `json:"target_language"`           // required; one of the model's output languages
+	Provider       string `json:"provider,omitempty"`        // only "openai"
+	Model          string `json:"model,omitempty"`           // overrides OPENAI_TRANSLATE_MODEL
+	APIKey         string `json:"api_key,omitempty"`         // overrides OPENAI_API_KEY
+	NoiseReduction string `json:"noise_reduction,omitempty"` // near_field (default), far_field, off
+	DetectLanguage bool   `json:"detect_language,omitempty"` // publish translator.language_detected once
 }
 
 // CreateLegStream is one extra m=audio section to offer in the initial INVITE.
@@ -123,7 +137,7 @@ type LiveKitPermissions struct {
 }
 
 var createLegRequestFields = map[string]FieldEnrichment{
-	"type":             {Description: "Transport to dial out on. WebRTC legs cannot be created here: the browser starts them via `POST /webrtc/offer`.", Enum: []string{"sip", "whatsapp", "websocket", "livekit_room"}},
+	"type":             {Description: "Transport to dial out on. WebRTC legs cannot be created here: the browser starts them via `POST /webrtc/offer`.", Enum: []string{"sip", "whatsapp", "websocket", "livekit_room", "translator"}},
 	"to":               {Description: "Destination. For sip legs, a SIP URI (e.g. \"sip:alice@example.com\"); a \"sips:\" URI or a \";transport=tls\" param sends the INVITE over TLS, and \";transport=tcp\" over TCP. For whatsapp legs, an E.164 phone number (with or without '+')."},
 	"uri":              {Description: "Deprecated alias for `to` (sip legs only). Prefer `to`."},
 	"from":             {Description: `Caller ID. A bare user-part (e.g. "+15551234567", "alice") sets the user of the SIP From header. A full SIP URI (e.g. "sip:alice@pbx.example.com") sets both the user and the host; otherwise the host comes from the matched trunk's AOR realm, falling back to SIP_DOMAIN.`},
@@ -152,6 +166,7 @@ var createLegRequestFields = map[string]FieldEnrichment{
 	"wire_format":      {Description: "Audio framing for websocket legs. `binary` ships raw PCM as WebSocket binary frames; `json_base64` wraps PCM as `{\"type\":\"audio\",\"audio\":\"<base64>\"}` text frames (browser-friendly).", Enum: []string{"binary", "json_base64"}, Default: "binary"},
 	"sample_format":    {Description: "On-the-wire PCM sample encoding for websocket legs. v1 only supports `s16le`.", Enum: []string{"s16le"}, Default: "s16le"},
 	"livekit":          {Description: "LiveKit room join parameters (only used when type=livekit_room)."},
+	"translator":       {Description: "Translator settings (required when type=translator): the language the leg speaks, and provider options."},
 }
 
 // AnswerLegRequest is the optional request body for POST /v1/legs/{id}/answer.
@@ -273,6 +288,15 @@ var liveKitParamsFields = map[string]FieldEnrichment{
 	"opus_bitrate":     {Description: "Override LIVEKIT_OPUS_BITRATE for this leg. 6000..510000.", Minimum: intPtr(6000), Maximum: intPtr(510000)},
 }
 
+var translatorParamsFields = map[string]FieldEnrichment{
+	"target_language": {Description: "Language the translator speaks into the room, as a base code (\"en\", \"fr\"; \"en-US\" is accepted and reduced to \"en\"). One of: en, fr, es, pt, de, it, ja, ko, zh, ru, hi, id, vi. The input language is detected by the model.", Enum: []string{"en", "fr", "es", "pt", "de", "it", "ja", "ko", "zh", "ru", "hi", "id", "vi"}},
+	"provider":        {Description: "Translation provider. Only \"openai\" (gpt-realtime-translate) is supported.", Enum: []string{"openai"}, Default: "openai"},
+	"model":           {Description: "Provider model id. Defaults to OPENAI_TRANSLATE_MODEL (gpt-realtime-translate)."},
+	"api_key":         {Description: "Provider API key for this leg. Defaults to OPENAI_API_KEY."},
+	"noise_reduction": {Description: "Input noise reduction applied by the provider: near_field (handsets, headsets), far_field (speakerphones) or off.", Enum: []string{"near_field", "far_field", "off"}, Default: "near_field"},
+	"detect_language": {Description: "Identify the speaker's language from the source transcript and publish translator.language_detected once. Thresholds: TRANSLATOR_DETECT_MIN_WORDS, TRANSLATOR_DETECT_MIN_CONFIDENCE.", Default: false},
+}
+
 var liveKitPermissionsFields = map[string]FieldEnrichment{
 	"can_publish":      {Description: "Allow publishing tracks. Default true."},
 	"can_subscribe":    {Description: "Allow subscribing to remote tracks. Default true."},
@@ -310,7 +334,7 @@ type LegView struct {
 
 var legViewFields = map[string]FieldEnrichment{
 	"id":          {Description: "Unique leg identifier (UUID)"},
-	"type":        {Description: "Leg type. Covers inbound and outbound legs of every transport; `POST /legs` creates only some of them (see `CreateLegRequest.type`).", Enum: []string{"sip_inbound", "sip_outbound", "webrtc", "whatsapp_in", "whatsapp_out", "websocket_in", "websocket_out", "moq_in", "livekit_publish", "livekit_participant"}},
+	"type":        {Description: "Leg type. Covers inbound and outbound legs of every transport; `POST /legs` creates only some of them (see `CreateLegRequest.type`).", Enum: []string{"sip_inbound", "sip_outbound", "webrtc", "whatsapp_in", "whatsapp_out", "websocket_in", "websocket_out", "moq_in", "livekit_publish", "livekit_participant", "translator"}},
 	"state":       {Description: "Leg state", Enum: []string{"ringing", "early_media", "connected", "held", "hung_up"}},
 	"room_id":     {Description: "Room ID if the leg is in a room, empty otherwise"},
 	"muted":       {Description: "Whether the leg is muted (cannot be heard by others)"},
@@ -1019,6 +1043,7 @@ func SchemaEnrichments() map[string]FieldEnrichment {
 	collect("SetLegFiltersRequest", setLegFiltersRequestFields)
 	collect("LiveKitParams", liveKitParamsFields)
 	collect("LiveKitPermissions", liveKitPermissionsFields)
+	collect("TranslatorParams", translatorParamsFields)
 	collect("TransferRequest", transferRequestFields)
 	collect("CreateRoomRequest", createRoomRequestFields)
 	collect("AddLegRequest", addLegRequestFields)

@@ -1,6 +1,7 @@
 package wsmedia
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -38,6 +39,13 @@ func CodecFromConfig(c Config) (AudioCodec, error) {
 			return jsonBase64S16LE{}, nil
 		default:
 			return nil, fmt.Errorf("wsmedia: no codec for json_base64+%s", c.SampleFormat)
+		}
+	case WireOpenAITranslate:
+		switch c.SampleFormat {
+		case SampleS16LE:
+			return openAITranslateS16LE{}, nil
+		default:
+			return nil, fmt.Errorf("wsmedia: no codec for openai_translate+%s", c.SampleFormat)
 		}
 	default:
 		return nil, fmt.Errorf("wsmedia: unsupported wire format %q", c.WireFormat)
@@ -99,6 +107,66 @@ func (jsonBase64S16LE) Encode(pcm []int16) ([]byte, ws.OpCode, error) {
 // and hands the base64 payload off to decodeBase64Audio directly.
 func (jsonBase64S16LE) Decode(_ ws.OpCode, _ []byte) ([]int16, error) {
 	return nil, nil
+}
+
+// TextAudioDecoder is implemented by codecs whose peer sends audio inside
+// JSON text frames under its own envelope. The transport offers every text
+// frame to DecodeText first: handled=true means the frame was audio (pcm may
+// be empty) and must not be processed further; handled=false passes it on to
+// the shared control-frame handling (and from there to SetOnControl).
+type TextAudioDecoder interface {
+	DecodeText(payload []byte) (pcm []int16, handled bool, err error)
+}
+
+// openAITranslateS16LE frames audio for OpenAI's realtime translation
+// sessions (gpt-realtime-translate): 24 kHz PCM16 mono, base64 in JSON.
+type openAITranslateS16LE struct{}
+
+type openAIAppend struct {
+	Type  string `json:"type"`
+	Audio string `json:"audio"`
+}
+
+type openAIDelta struct {
+	Type  string `json:"type"`
+	Delta string `json:"delta"`
+}
+
+// OpenAIOutputAudioDelta is the server event that carries translated audio.
+const OpenAIOutputAudioDelta = "session.output_audio.delta"
+
+func (openAITranslateS16LE) WireOpCode() ws.OpCode { return ws.OpText }
+
+func (openAITranslateS16LE) Encode(pcm []int16) ([]byte, ws.OpCode, error) {
+	enc, err := json.Marshal(openAIAppend{
+		Type:  "session.input_audio_buffer.append",
+		Audio: base64.StdEncoding.EncodeToString(pcmToBytes(pcm)),
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return enc, ws.OpText, nil
+}
+
+// Decode ignores binary frames: the translation API never sends them.
+func (openAITranslateS16LE) Decode(_ ws.OpCode, _ []byte) ([]int16, error) {
+	return nil, nil
+}
+
+func (openAITranslateS16LE) DecodeText(payload []byte) ([]int16, bool, error) {
+	// Cheap pre-check: transcripts and lifecycle events skip the base64 path.
+	if !bytes.Contains(payload, []byte(OpenAIOutputAudioDelta)) {
+		return nil, false, nil
+	}
+	var ev openAIDelta
+	if err := json.Unmarshal(payload, &ev); err != nil {
+		return nil, false, nil
+	}
+	if ev.Type != OpenAIOutputAudioDelta {
+		return nil, false, nil
+	}
+	pcm, err := decodeBase64Audio(ev.Delta)
+	return pcm, true, err
 }
 
 // decodeBase64Audio converts a base64-encoded PCM16-LE blob to []int16.

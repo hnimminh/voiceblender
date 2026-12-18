@@ -174,18 +174,28 @@ func (s *Server) doCreateWebSocketOutboundLeg(req CreateLegRequest) (LegView, er
 		SIPHeaders: req.Headers,
 	})
 
-	go s.runWSOutboundDial(l, req, cfg)
+	go s.runWSOutboundDial(l, req, req.URL, cfg, nil)
 
 	return s.toLegView(l), nil
 }
 
-func (s *Server) runWSOutboundDial(l *leg.WebSocketLeg, req CreateLegRequest, cfg wsmedia.Config) {
+// runWSOutboundDial dials url for an outbound WebSocket-backed leg, attaches
+// the transport and supervises the session until it ends. onTransport, when
+// set, runs after the dial and before the transport starts, so a caller can
+// hook vendor events (translator legs wire their transcript collector here).
+func (s *Server) runWSOutboundDial(l *leg.WebSocketLeg, req CreateLegRequest, url string, cfg wsmedia.Config, onTransport func(*wsmedia.Transport)) {
 	dialCfg := cfg
 	if len(req.Headers) > 0 {
-		dialCfg.Headers = http.Header{}
-		for k, v := range req.Headers {
-			dialCfg.Headers.Set(k, v)
+		// Merge onto any headers the caller already set (a translator leg's
+		// Authorization), request headers last so they win.
+		h := http.Header{}
+		for k, v := range cfg.Headers {
+			h[k] = append([]string(nil), v...)
 		}
+		for k, v := range req.Headers {
+			h.Set(k, v)
+		}
+		dialCfg.Headers = h
 	}
 
 	ctx := l.Context()
@@ -195,11 +205,14 @@ func (s *Server) runWSOutboundDial(l *leg.WebSocketLeg, req CreateLegRequest, cf
 		defer cancel()
 	}
 
-	tr, peerHdr, err := wsmedia.DialClient(ctx, req.URL, dialCfg)
+	tr, peerHdr, err := wsmedia.DialClient(ctx, url, dialCfg)
 	if err != nil {
 		reason := classifyWSDialError(err, ctx.Err())
 		s.teardownLeg(l, reason)
 		return
+	}
+	if onTransport != nil {
+		onTransport(tr)
 	}
 
 	peerHeaders := captureCustomHeaders(peerHdr)

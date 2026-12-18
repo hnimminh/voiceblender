@@ -564,6 +564,32 @@ type AgentResponseData struct {
 	Text string `json:"text"`
 }
 
+// TranslatorTranscriptData is published by a translator leg for each
+// translated sentence. SourceText holds the source words heard since the
+// previous event; the two transcripts are separate streams, so pairing is
+// approximate.
+type TranslatorTranscriptData struct {
+	LegRoomScope
+	SourceText     string `json:"source_text"`
+	TranslatedText string `json:"translated_text"`
+}
+
+// TranslatorLanguageDetectedData is published once per translator leg with
+// detect_language on, when the source transcript is long and clear enough
+// to name the speaker's language.
+type TranslatorLanguageDetectedData struct {
+	LegRoomScope
+	Language   string  `json:"language"`
+	Confidence float64 `json:"confidence"`
+}
+
+// TranslatorErrorData relays an error event from the translation provider.
+type TranslatorErrorData struct {
+	LegRoomScope
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
 // AMDResultData is emitted when answering machine detection completes on an
 // outbound call. Sent immediately when a determination is made.
 type AMDResultData struct {

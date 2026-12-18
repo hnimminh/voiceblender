@@ -12,6 +12,7 @@ require (
 	github.com/VoiceBlender/goamr-wb v1.4.0
 	github.com/VoiceBlender/gtcrn-go v0.1.0
 	github.com/VoiceBlender/rnnoise-go v0.4.0
+	github.com/abadojack/whatlanggo v1.0.1
 	github.com/aws/aws-sdk-go-v2 v1.47.5
 	github.com/aws/aws-sdk-go-v2/config v1.32.11
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.11

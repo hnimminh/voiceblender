@@ -13,13 +13,17 @@ import (
 type LegType string
 
 const (
-	TypeSIPInbound         LegType = "sip_inbound"
-	TypeSIPOutbound        LegType = "sip_outbound"
-	TypeWebRTC             LegType = "webrtc"
-	TypeWhatsAppInbound    LegType = "whatsapp_in"
-	TypeWhatsAppOutbound   LegType = "whatsapp_out"
-	TypeWebSocketInbound   LegType = "websocket_in"
-	TypeWebSocketOutbound  LegType = "websocket_out"
+	TypeSIPInbound        LegType = "sip_inbound"
+	TypeSIPOutbound       LegType = "sip_outbound"
+	TypeWebRTC            LegType = "webrtc"
+	TypeWhatsAppInbound   LegType = "whatsapp_in"
+	TypeWhatsAppOutbound  LegType = "whatsapp_out"
+	TypeWebSocketInbound  LegType = "websocket_in"
+	TypeWebSocketOutbound LegType = "websocket_out"
+	// TypeTranslator is an outbound WebSocket leg to a speech-to-speech
+	// translation model (OpenAI gpt-realtime-translate). It speaks the
+	// target language into whatever room it joins.
+	TypeTranslator         LegType = "translator"
 	TypeMoQInbound         LegType = "moq_in"
 	TypeLiveKitPublish     LegType = "livekit_publish"
 	TypeLiveKitParticipant LegType = "livekit_participant"

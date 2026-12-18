@@ -24,6 +24,11 @@ const (
 	// WireJSONBase64 wraps PCM in {"type":"audio","audio":"<b64>"} text
 	// frames. Matches the existing /v1/rooms/{id}/ws shape; browser-friendly.
 	WireJSONBase64 WireFormat = "json_base64"
+	// WireOpenAITranslate speaks OpenAI's realtime translation protocol:
+	// audio goes out as `session.input_audio_buffer.append` JSON events and
+	// comes back as `session.output_audio.delta` events, both base64 PCM16.
+	// Used by translator legs; pair it with SampleRate 24000, the model's own.
+	WireOpenAITranslate WireFormat = "openai_translate"
 )
 
 // SampleFormat selects the on-the-wire PCM sample encoding. v1 only ships
@@ -59,12 +64,14 @@ type Config struct {
 	// (matches the mixer ptime).
 	FrameMs int
 	// ReadTimeout bounds inter-frame idle on the WS recv side. Defaults to
-	// wsutilx.DefaultReadTimeout (~60s).
+	// wsutilx.DefaultReadTimeout (~60s). Negative disables it (for peers that
+	// may stay silent, such as a translation model during a pause).
 	ReadTimeout time.Duration
 	// WriteTimeout bounds how long a single WS write may block on TCP
 	// backpressure before being failed. Defaults to 5s.
 	WriteTimeout time.Duration
 	// PingInterval is how often the server-side helper sends control pings.
+	// Negative disables pings (for peers that do not speak the envelope).
 	// Defaults to 30s.
 	PingInterval time.Duration
 	// IngressBufferMs caps how much inbound audio may be buffered before
@@ -84,6 +91,12 @@ type Config struct {
 	// TextEnabled controls whether inbound and outbound text frames are
 	// processed. Defaults to true.
 	TextEnabled *bool
+	// Prelude holds text frames written, in order, before any audio: the
+	// session setup a vendor protocol needs (for example `session.update`).
+	Prelude [][]byte
+	// CloseFrame, when set, is written as a text frame just before the
+	// connection is closed, so a vendor session ends cleanly.
+	CloseFrame []byte
 	// Log receives structured diagnostics. Required.
 	Log *slog.Logger
 }
@@ -111,7 +124,7 @@ func (c *Config) Validate() error {
 	if c.WireFormat == "" {
 		c.WireFormat = WireBinary
 	}
-	if c.WireFormat != WireBinary && c.WireFormat != WireJSONBase64 {
+	if c.WireFormat != WireBinary && c.WireFormat != WireJSONBase64 && c.WireFormat != WireOpenAITranslate {
 		return fmt.Errorf("wsmedia: unsupported WireFormat %q", c.WireFormat)
 	}
 	if c.FrameMs == 0 {

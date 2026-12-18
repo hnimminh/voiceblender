@@ -75,6 +75,18 @@ func NewWebSocketOutboundPendingLeg(sampleRate int, rtt bool, log *slog.Logger) 
 	return l
 }
 
+// NewTranslatorPendingLeg constructs a translator leg in StateRinging: an
+// outbound WebSocket leg of type translator, with no text channel and no
+// DTMF. AttachTransport moves it to StateConnected once the session is up.
+func NewTranslatorPendingLeg(sampleRate int, log *slog.Logger) *WebSocketLeg {
+	l := newWebSocketLeg(TypeTranslator, sampleRate, false, log)
+	l.acceptDTMF.Store(false)
+	l.mu.Lock()
+	l.state = StateRinging
+	l.mu.Unlock()
+	return l
+}
+
 func newWebSocketLeg(t LegType, sampleRate int, rtt bool, log *slog.Logger) *WebSocketLeg {
 	ctx, cancel := context.WithCancel(context.Background())
 	pr, pw := io.Pipe()

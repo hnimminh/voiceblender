@@ -1501,6 +1501,8 @@ func (s *Server) wsCreateLeg(lw *wsutilx.LockedWriter, msg vsiInMsg, req CreateL
 		view, err = s.doCreateSIPOutboundLeg(req)
 	case "websocket":
 		view, err = s.doCreateWebSocketOutboundLeg(req)
+	case "translator":
+		view, err = s.doCreateTranslatorLeg(req)
 	case "whatsapp":
 		view, err = s.doCreateWhatsAppOutboundLeg(req)
 	case "livekit_room":

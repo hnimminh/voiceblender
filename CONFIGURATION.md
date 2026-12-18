@@ -43,6 +43,11 @@ Full documentation, guides and API reference: <https://voiceblender.org/docs/>
 | `ELEVENLABS_API_KEY` | | API key for ElevenLabs TTS, STT, and Agent |
 | `ELEVENLABS_BASE_URL` | `https://api.elevenlabs.io` | ElevenLabs API origin, used for TTS, STT and Agent (WebSocket URLs are derived from it). Set `https://api.eu.residency.elevenlabs.io` (or another data-residency host) for an isolated-region account, whose API key differs from the global one. |
 | `ELEVENLABS_ENABLE_LOGGING` | `true` | `false` sends `enable_logging=false` (zero retention mode) on ElevenLabs TTS and STT requests. Zero retention is an ElevenLabs enterprise feature. The Agent API has no per-request equivalent; configure retention on the ElevenLabs agent itself. |
+| `OPENAI_API_KEY` | | API key for translator legs (OpenAI realtime translation). A request's `translator.api_key` overrides it. |
+| `OPENAI_TRANSLATE_URL` | `wss://api.openai.com/v1/realtime/translations` | WebSocket endpoint translator legs dial; `?model=` is appended. Point it at a proxy or a mock for testing. |
+| `OPENAI_TRANSLATE_MODEL` | `gpt-realtime-translate` | Default model for translator legs; a request's `translator.model` overrides it. |
+| `TRANSLATOR_DETECT_MIN_WORDS` | `5` | Words of source transcript a translator leg waits for before deciding the input language (`translator.detect_language`). Two characters count as a word in scripts without spaces. |
+| `TRANSLATOR_DETECT_MIN_CONFIDENCE` | `0.5` | Minimum detector confidence (0..1) before `translator.language_detected` is published. Below it the leg keeps listening. |
 | `VAPI_API_KEY` | | API key for VAPI Agent provider |
 | `VAPI_BASE_URL` | `https://api.vapi.ai` | VAPI API origin; calls are created at `<origin>/call`. The audio WebSocket is the `listenUrl` VAPI returns for each call, so it does not follow this setting. Point it at a proxy or a mock VAPI for testing. |
 | `DEEPGRAM_API_KEY` | | API key for Deepgram STT, TTS and Voice Agent |

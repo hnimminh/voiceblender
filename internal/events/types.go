@@ -84,6 +84,10 @@ const (
 	AgentUserTranscript EventType = "agent.user_transcript"
 	AgentAgentResponse  EventType = "agent.agent_response"
 
+	TranslatorTranscript       EventType = "translator.transcript"
+	TranslatorLanguageDetected EventType = "translator.language_detected"
+	TranslatorError            EventType = "translator.error"
+
 	AMDResult EventType = "amd.result"
 	AMDBeep   EventType = "amd.beep"
 

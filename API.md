@@ -535,6 +535,64 @@ Both `leg.ringing` and `leg.connected` are emitted back-to-back on upgrade. `leg
 
 ---
 
+### Translator Legs
+
+A translator leg is a participant that **speaks a translation**: VoiceBlender dials a speech-to-speech translation model (OpenAI `gpt-realtime-translate`) over WebSocket, sends it the audio the leg hears in its room, and plays the translated speech back into the room. Like every leg it joins rooms with a role, follows the [audio routing matrix](#audio-routing-matrix), emits `leg.*` events and ends with `DELETE /v1/legs/{id}`.
+
+Two translator legs and a matrix make a two-way interpreted call, with neither caller hearing the other's raw voice:
+
+```json
+{
+  "matrix": {
+    "caller_a":      ["translate_b2a"],
+    "caller_b":      ["translate_a2b"],
+    "translate_a2b": ["caller_a"],
+    "translate_b2a": ["caller_b"]
+  }
+}
+```
+
+#### POST /v1/legs (type=translator)
+
+```json
+{
+  "type": "translator",
+  "app_id": "translator",
+  "max_duration": 3600,
+  "translator": {
+    "target_language": "en",
+    "detect_language": true
+  }
+}
+```
+
+| Field | Required | Default | Description |
+|-------|----------|---------|-------------|
+| `translator.target_language` | yes | | Language the leg speaks: `en`, `fr`, `es`, `pt`, `de`, `it`, `ja`, `ko`, `zh`, `ru`, `hi`, `id`, `vi`. Region tags are reduced (`en-US` → `en`). The input language is detected by the model. |
+| `translator.provider` | no | `openai` | Only `openai`. |
+| `translator.model` | no | `OPENAI_TRANSLATE_MODEL` | Provider model id. |
+| `translator.api_key` | no | `OPENAI_API_KEY` | Per-leg key. Sent only in the WebSocket handshake; never echoed in events. |
+| `translator.noise_reduction` | no | `near_field` | `near_field`, `far_field` or `off`. |
+| `translator.detect_language` | no | `false` | Publish `translator.language_detected` once, when the speaker's language is clear from the source transcript. |
+
+`app_id`, `max_duration`, `ring_timeout` (WebSocket handshake), `webhook_url`, `webhook_secret` and `custom_data` work as for other legs. `room_id`, when given, must name an existing room; the leg then joins it **without a role**, so prefer adding it with `POST /v1/rooms/{id}/legs` and a `role`.
+
+Response `201` with the leg view (`type: "translator"`, `state: "ringing"`). `400` for a missing or unsupported `target_language` or provider, `404` for an unknown `room_id`, `503` when no API key is configured.
+
+Lifecycle: `leg.ringing` on create; `leg.connected` once the provider WebSocket is open (the `session.update` that sets the target language is the first frame sent); `leg.disconnected` when it ends. Hang-up sends `session.close` before closing.
+
+Wire format (`openai_translate`): 24 kHz PCM16 mono, base64 in `session.input_audio_buffer.append` events out and `session.output_audio.delta` events in; VoiceBlender's mixer converts to and from the room's rate. The ingress buffer holds 20 s, because translated speech arrives in bursts faster than real time.
+
+Events, in addition to `leg.*`:
+
+| Event | Data |
+|-------|------|
+| `translator.transcript` | `leg_id`, `room_id`, `source_text`, `translated_text`: one per translated sentence; `source_text` is the source heard since the previous event (the two transcripts are separate streams, so pairing is approximate) |
+| `translator.language_detected` | `leg_id`, `room_id`, `language`, `confidence`: once, with `detect_language` on, after at least `TRANSLATOR_DETECT_MIN_WORDS` words at `TRANSLATOR_DETECT_MIN_CONFIDENCE` or more (offline detector, no network call) |
+| `translator.error` | `leg_id`, `room_id`, `code`, `message`: an `error` event from the provider |
+
+---
+
 ### MoQ Legs (experimental, PoC)
 
 A **MoQ leg** (`moq_in`) carries **bidirectional** Opus audio over a single Media-over-QUIC session inside a WebTransport/HTTP/3 connection. Only the connection direction is fixed (client-initiated, hence `moq_in`); media flows both ways. The leg goes straight to `connected` (no ringing/answer flow), and event parity is limited to `leg.connected` / `leg.disconnected` — no DTMF, no RTT, no hold/transfer.
@@ -4669,6 +4727,9 @@ Two consequences worth knowing:
 | `agent.disconnected` | Agent session ended | `leg_id` or `room_id` |
 | `agent.user_transcript` | User speech transcribed by agent | `leg_id` or `room_id`, `text` |
 | `agent.agent_response` | Agent generated a response | `leg_id` or `room_id`, `text` |
+| `translator.transcript` | A translator leg finished translating a sentence | `leg_id`, `room_id`, `source_text`, `translated_text` |
+| `translator.language_detected` | A translator leg identified the speaker's language | `leg_id`, `room_id`, `language`, `confidence` |
+| `translator.error` | The translation provider reported an error | `leg_id`, `room_id`, `code`, `message` |
 | `room.created` | Room created | `room_id` |
 | `room.deleted` | Room deleted | `room_id` |
 | `room.bridged` | Two rooms' mixers joined | `bridge_id`, `room_a_id`, `room_b_id`, `direction` |

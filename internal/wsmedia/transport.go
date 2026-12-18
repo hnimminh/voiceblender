@@ -112,6 +112,13 @@ func (t *Transport) SetOnControl(fn func(raw json.RawMessage)) {
 func (t *Transport) Start(audioOut io.Reader) {
 	t.startOnce.Do(func() {
 		t.audioOut = audioOut
+		// Vendor session setup goes out before the first audio frame.
+		for _, frame := range t.cfg.Prelude {
+			if err := t.writeText(frame); err != nil {
+				t.setErr(err)
+				break
+			}
+		}
 		t.wg.Add(3)
 		go t.recvLoop()
 		go t.sendLoop()
@@ -139,6 +146,9 @@ func (t *Transport) Close() error {
 				"underruns", d.Underruns, "concealed", d.Concealed,
 				"inserted", d.Inserted, "trimmed", d.Trimmed, "rewarms", d.Rewarms,
 				"dropped_bytes", t.audioIn.Dropped())
+		}
+		if len(t.cfg.CloseFrame) > 0 {
+			t.writeCloseFrame()
 		}
 		_ = t.conn.Close()
 		if c, ok := t.audioOut.(io.Closer); ok {
@@ -208,6 +218,23 @@ func (t *Transport) writeMessage(op ws.OpCode, payload []byte) error {
 	default:
 		return fmt.Errorf("wsmedia: unsupported write opcode %x", op)
 	}
+}
+
+// closeFrameTimeout bounds the farewell write in Close, so a dead peer
+// cannot hold teardown up.
+const closeFrameTimeout = time.Second
+
+// writeCloseFrame sends cfg.CloseFrame with a short deadline. Errors are
+// ignored: the connection is being closed either way.
+func (t *Transport) writeCloseFrame() {
+	t.writeMu.Lock()
+	defer t.writeMu.Unlock()
+	_ = t.conn.SetWriteDeadline(time.Now().Add(closeFrameTimeout))
+	if t.side == ws.StateServerSide {
+		_ = wsutil.WriteServerText(t.conn, t.cfg.CloseFrame)
+		return
+	}
+	_ = wsutil.WriteClientText(t.conn, t.cfg.CloseFrame)
 }
 
 // setWriteDeadline pushes the conn write deadline forward by timeout. A
@@ -287,6 +314,17 @@ func (t *Transport) handleBinaryFrame(payload []byte) {
 }
 
 func (t *Transport) handleTextFrame(payload []byte) {
+	if td, ok := t.codec.(TextAudioDecoder); ok {
+		pcm, handled, err := td.DecodeText(payload)
+		if handled {
+			if err != nil {
+				t.log.Warn("wsmedia: decode text audio", "error", err)
+				return
+			}
+			t.writePCM(pcm)
+			return
+		}
+	}
 	cf, err := parseControlFrame(payload)
 	if err != nil {
 		t.log.Warn("wsmedia: parse text frame", "error", err)
